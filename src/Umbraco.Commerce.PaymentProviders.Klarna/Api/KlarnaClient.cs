@@ -43,6 +43,13 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.Api
                 cancellationToken).ConfigureAwait(false);
         }
 
+        public async Task DisableHppSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+        {
+            await RequestAsync($"/hpp/v1/sessions/{sessionId}", async (req, ct) => await req
+                .DeleteAsync(cancellationToken: ct).ConfigureAwait(false),
+                cancellationToken).ConfigureAwait(false);
+        }
+
         public async Task<KlarnaOrder> GetOrderAsync(string orderId, CancellationToken cancellationToken = default)
         {
             return await RequestAsync($"/ordermanagement/v1/orders/{orderId}", async (req, ct) => await req

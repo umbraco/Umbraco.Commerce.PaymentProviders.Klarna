@@ -73,6 +73,17 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna
             var clientConfig = GetKlarnaClientConfig(ctx.Settings);
             var client = new KlarnaClient(clientConfig);
 
+            // A previous session for this order would otherwise stay payable on Klarna's page.
+            // Failing to disable it must not stop the customer from getting a new one.
+            try
+            {
+                await DisableStoredSessionAsync(ctx, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Failed to disable Klarna HPP session {KlarnaSessionId} for order {OrderNumber} before creating a new one", ctx.Order.Properties["klarnaSessionId"]?.Value, ctx.Order.OrderNumber);
+            }
+
             // Get currency information
             var billingCountry = await Context.Services.CountryService.GetCountryAsync(ctx.Order.PaymentInfo.CountryId.Value);
             var billingCountryCode = billingCountry.Code.ToUpperInvariant();
@@ -292,6 +303,27 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna
                     { "klarnaSecretToken", klarnaSecretToken }
                 }
             };
+        }
+
+        public override async Task CloseOpenPaymentAsync(PaymentProviderContext<KlarnaHppSettings> context, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+
+            await DisableStoredSessionAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Disables the HPP session stored on the order, if any. Settings supply the credentials and base URL.
+        private async Task DisableStoredSessionAsync(PaymentProviderContext<KlarnaHppSettings> context, CancellationToken cancellationToken)
+        {
+            var sessionId = context.Order.Properties["klarnaSessionId"]?.Value;
+            if (string.IsNullOrWhiteSpace(sessionId))
+            {
+                return;
+            }
+
+            var client = new KlarnaClient(GetKlarnaClientConfig(context.Settings));
+
+            await client.DisableHppSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
         }
 
         public override async Task<CallbackResult> ProcessCallbackAsync(PaymentProviderContext<KlarnaHppSettings> ctx, CancellationToken cancellationToken = default)
