@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Flurl.Http;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 using Umbraco.Commerce.Common.Logging;
@@ -323,7 +324,17 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna
 
             var client = new KlarnaClient(GetKlarnaClientConfig(context.Settings));
 
-            await client.DisableHppSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await client.DisableHppSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (FlurlHttpException ex) when (ex.StatusCode is 404 or 410)
+            {
+                // Klarna documents no error code for a session that is already gone (completed, expired,
+                // disabled or unknown), so 404/410 is our inference for "nothing to close". Any other
+                // failure is still thrown to the caller.
+                _logger.Info("Klarna HPP session {KlarnaSessionId} for order {OrderNumber} was already gone, so there was nothing to disable", sessionId, context.Order.OrderNumber);
+            }
         }
 
         public override async Task<CallbackResult> ProcessCallbackAsync(PaymentProviderContext<KlarnaHppSettings> ctx, CancellationToken cancellationToken = default)

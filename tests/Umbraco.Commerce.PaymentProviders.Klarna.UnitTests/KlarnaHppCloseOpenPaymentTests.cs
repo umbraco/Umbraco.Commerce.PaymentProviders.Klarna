@@ -175,6 +175,51 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.UnitTests
                 && e.Args.Contains(OrderNumber));
         }
 
+        // Scenario: the old session is already gone (404/410 is inferred, Klarna documents no code)
+        [Theory]
+        [InlineData(404)]
+        [InlineData(410)]
+        public async Task Given_A_Session_Klarna_No_Longer_Has_When_Closing_Then_It_Does_Not_Throw_And_Logs_Information(int status)
+        {
+            // preparation
+            _http.RespondWith(string.Empty, status);
+
+            // execution
+            Func<Task> act = () => NewProvider().CloseOpenPaymentAsync(NewContext(OldSessionId));
+
+            // asserts
+            await act.Should().NotThrowAsync();
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OldSessionId) && e.Args.Contains(OrderNumber));
+        }
+
+        [Fact]
+        public async Task Given_A_Server_Error_When_Closing_Then_The_Failure_Reaches_The_Caller()
+        {
+            // preparation
+            _http.RespondWith(string.Empty, 500);
+
+            // execution
+            Func<Task> act = () => NewProvider().CloseOpenPaymentAsync(NewContext(OldSessionId));
+
+            // asserts
+            await act.Should().ThrowAsync<Flurl.Http.FlurlHttpException>();
+        }
+
+        [Fact]
+        public async Task Given_A_Session_Klarna_No_Longer_Has_When_A_New_Form_Is_Built_Then_A_Form_Is_Returned_Without_A_Warning()
+        {
+            // preparation
+            QueueSuccessfulFormResponses(disableStatus: 404);
+
+            // execution
+            PaymentFormResult result = await NewProvider().GenerateFormAsync(NewContext(OldSessionId));
+
+            // asserts
+            result.Form.Action.Should().Be("https://pay.klarna.test/new");
+            _logger.Entries.Should().NotContain(e => e.Method == "Warn");
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OldSessionId) && e.Args.Contains(OrderNumber));
+        }
+
         private void QueueSuccessfulFormResponses(int? disableStatus)
         {
             if (disableStatus.HasValue)
