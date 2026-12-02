@@ -8,6 +8,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <InternalsVisibleTo Include="Umbraco.Commerce.PaymentProviders.Klarna.UnitTests" />
+    </ItemGroup>
+
+    <ItemGroup>
       <PackageReference Include="Flurl.Http" />
       <PackageReference Include="Umbraco.Commerce.Core" />
     </ItemGroup>

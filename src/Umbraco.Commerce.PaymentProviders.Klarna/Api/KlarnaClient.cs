@@ -43,7 +43,7 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.Api
                 cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task DisableHppSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+        internal async Task DisableHppSessionAsync(string sessionId, CancellationToken cancellationToken = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 

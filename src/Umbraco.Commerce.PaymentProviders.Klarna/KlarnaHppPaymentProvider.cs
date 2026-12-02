@@ -80,7 +80,7 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna
             {
                 await DisableStoredSessionAsync(ctx, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 _logger.Warn(ex, "Failed to disable Klarna HPP session {KlarnaSessionId} for order {OrderNumber} before creating a new one", ctx.Order.Properties["klarnaSessionId"]?.Value, ctx.Order.OrderNumber);
             }

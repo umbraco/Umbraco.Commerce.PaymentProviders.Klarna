@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Text;
 using FluentAssertions;
+using Flurl.Http;
 using Flurl.Http.Testing;
 using Umbraco.Commerce.Common;
 using Umbraco.Commerce.Common.Logging;
@@ -14,6 +15,25 @@ using Umbraco.Commerce.PaymentProviders.Klarna.Api.Models;
 
 namespace Umbraco.Commerce.PaymentProviders.Klarna.UnitTests
 {
+    // Makes sure no spec in this project can reach a real host. HttpTest answers the specs that use it;
+    // any Flurl client created outside HttpTest gets this handler, which never forwards the request.
+    internal static class NoNetworkGuard
+    {
+#pragma warning disable CA2255 // ModuleInitializer is the only way to install the guard before any spec runs
+        [System.Runtime.CompilerServices.ModuleInitializer]
+#pragma warning restore CA2255
+        internal static void Install() => FlurlHttp.Clients.WithDefaults(b => b.AddMiddleware(() => new Handler()));
+
+        private sealed class Handler : DelegatingHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new InvalidOperationException($"A spec tried to call {request.RequestUri} outside Flurl's HttpTest");
+            }
+        }
+    }
+
     // Feature: Disable the old Klarna HPP session when a started payment is reset or checkout restarts.
     // Requests are intercepted by Flurl's HttpTest, so nothing leaves the process.
     public sealed class KlarnaHppCloseOpenPaymentTests : IDisposable
@@ -202,6 +222,24 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.UnitTests
 
             // asserts
             _http.CallLog.Should().NotContain(c => c.Request.Verb == HttpMethod.Delete);
+        }
+
+        [Fact]
+        public async Task Given_The_Caller_Token_Is_Cancelled_When_A_New_Form_Is_Built_Then_The_Cancellation_Propagates()
+        {
+            // preparation
+            _http.SimulateException(new TaskCanceledException("cancelled"));
+            QueueSuccessfulFormResponses(disableStatus: null);
+            using var cts = new CancellationTokenSource();
+            await cts.CancelAsync();
+
+            // execution
+            Func<Task> act = () => NewProvider().GenerateFormAsync(NewContext(OldSessionId), cts.Token);
+
+            // asserts
+            await act.Should().ThrowAsync<Exception>();
+            _logger.Entries.Should().NotContain(e => e.Method == "Warn");
+            _http.CallLog.Should().NotContain(c => c.Request.Verb == HttpMethod.Post);
         }
 
         // Scenario: Klarna refuses to disable the old session
