@@ -177,7 +177,8 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.UnitTests
 
             // asserts
             result.Form.Action.Should().Be("https://pay.klarna.test/new");
-            _logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains("..") && e.Args.Contains(OrderNumber));
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OrderNumber));
+            AssertSessionIdOnlyLoggedAtDebug("..");
             _http.CallLog.Should().NotContain(c => c.Request.Verb == HttpMethod.Delete);
         }
 
@@ -267,9 +268,9 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.UnitTests
             await NewProvider().GenerateFormAsync(NewContext(OldSessionId));
 
             // asserts
-            _logger.Entries.Should().ContainSingle(e => e.Method == "Warn"
-                && e.Args.Contains(OldSessionId)
-                && e.Args.Contains(OrderNumber));
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains(OrderNumber));
+            AssertSessionIdOnlyLoggedAtDebug(OldSessionId);
+            _logger.Entries.Should().Contain(e => e.Method == "Debug" && e.Args.Contains(OldSessionId));
         }
 
         // Scenario: the old session is already gone (404/410 is inferred, Klarna documents no code)
@@ -286,7 +287,9 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.UnitTests
 
             // asserts
             await act.Should().NotThrowAsync();
-            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OldSessionId) && e.Args.Contains(OrderNumber));
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OrderNumber));
+            AssertSessionIdOnlyLoggedAtDebug(OldSessionId);
+            _logger.Entries.Should().Contain(e => e.Method == "Debug" && e.Args.Contains(OldSessionId));
         }
 
         [Fact]
@@ -314,7 +317,20 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.UnitTests
             // asserts
             result.Form.Action.Should().Be("https://pay.klarna.test/new");
             _logger.Entries.Should().NotContain(e => e.Method == "Warn");
-            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OldSessionId) && e.Args.Contains(OrderNumber));
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Info" && e.Args.Contains(OrderNumber));
+            AssertSessionIdOnlyLoggedAtDebug(OldSessionId);
+            _logger.Entries.Should().Contain(e => e.Method == "Debug" && e.Args.Contains(OldSessionId));
+        }
+
+        // Checks every argument's text, so an exception that carries the request url counts too.
+        private void AssertSessionIdOnlyLoggedAtDebug(string sessionId)
+        {
+            IEnumerable<string> aboveDebug = _logger.Entries
+                .Where(e => e.Method != "Debug")
+                .SelectMany(e => e.Args)
+                .Select(a => a?.ToString() ?? string.Empty);
+
+            aboveDebug.Should().NotContain(text => text.Contains(sessionId));
         }
 
         private void QueueSuccessfulFormResponses(int? disableStatus)

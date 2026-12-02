@@ -82,7 +82,8 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger.Warn(ex, "Failed to disable Klarna HPP session {KlarnaSessionId} for order {OrderNumber} before creating a new one", ctx.Order.Properties["klarnaSessionId"]?.Value, ctx.Order.OrderNumber);
+                _logger.Warn("Failed to disable the previous Klarna HPP session for order {OrderNumber} before creating a new one", ctx.Order.OrderNumber);
+                _logger.Debug("The previous Klarna HPP session that failed to disable for order {OrderNumber} is {KlarnaSessionId}: {Error}", ctx.Order.OrderNumber, ctx.Order.Properties["klarnaSessionId"]?.Value, ex);
             }
 
             // Get currency information
@@ -333,7 +334,8 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna
                 // Klarna documents no error code for a session that is already gone (completed, expired,
                 // disabled or unknown), so 404/410 is our inference for "nothing to close". Any other
                 // failure is still thrown to the caller.
-                _logger.Info("Klarna HPP session {KlarnaSessionId} for order {OrderNumber} was already gone, so there was nothing to disable", sessionId, context.Order.OrderNumber);
+                _logger.Info("The previous Klarna HPP session for order {OrderNumber} was already gone, so there was nothing to disable", context.Order.OrderNumber);
+                _logger.Debug("The Klarna HPP session that was already gone for order {OrderNumber} is {KlarnaSessionId}", context.Order.OrderNumber, sessionId);
             }
         }
 
