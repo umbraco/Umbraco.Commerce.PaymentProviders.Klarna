@@ -45,7 +45,16 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.Api
 
         public async Task DisableHppSessionAsync(string sessionId, CancellationToken cancellationToken = default)
         {
-            await RequestAsync($"/hpp/v1/sessions/{sessionId}", async (req, ct) => await req
+            ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+
+            // The id is sent as one path segment. A dot segment would be resolved away by the URI
+            // layer and move the request out of /hpp/v1/sessions/, so it is refused outright.
+            if (sessionId is "." or "..")
+            {
+                throw new ArgumentException("Session id is not a valid path segment.", nameof(sessionId));
+            }
+
+            await RequestAsync($"/hpp/v1/sessions/{Uri.EscapeDataString(sessionId)}", async (req, ct) => await req
                 .DeleteAsync(cancellationToken: ct).ConfigureAwait(false),
                 cancellationToken).ConfigureAwait(false);
         }

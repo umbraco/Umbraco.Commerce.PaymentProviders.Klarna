@@ -102,6 +102,65 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna.UnitTests
             _http.CallLog.Should().BeEmpty();
         }
 
+        // Scenario: the stored session id is not a plain path segment
+        [Theory]
+        [InlineData("a/b", "a%2Fb")]
+        [InlineData("a?b=1", "a%3Fb%3D1")]
+        [InlineData("a b", "a%20b")]
+        public async Task Given_An_Id_With_Reserved_Characters_When_Closing_Then_It_Is_Sent_Escaped_As_One_Path_Segment(string id, string escaped)
+        {
+            // execution
+            await NewProvider().CloseOpenPaymentAsync(NewContext(id));
+
+            // asserts
+            _http.CallLog.Should().ContainSingle()
+                .Which.Request.Url.ToString().Should().Be(KlarnaClient.EuPlaygroundApiUrl + "/hpp/v1/sessions/" + escaped);
+        }
+
+        [Theory]
+        [InlineData(".")]
+        [InlineData("..")]
+        public async Task Given_A_Dot_Segment_Id_When_Closing_Then_It_Is_Rejected_Without_A_Request(string id)
+        {
+            // execution
+            Func<Task> act = () => NewProvider().CloseOpenPaymentAsync(NewContext(id));
+
+            // asserts
+            await act.Should().ThrowAsync<ArgumentException>();
+            _http.CallLog.Should().BeEmpty();
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("  ")]
+        public async Task Given_A_Blank_Id_When_The_Client_Disables_A_Session_Then_It_Is_Rejected_Without_A_Request(string id)
+        {
+            // preparation
+            var client = new KlarnaClient(new PlaygroundKlarnaClientConfig("user", "pass", KlarnaApiRegion.Europe));
+
+            // execution
+            Func<Task> act = () => client.DisableHppSessionAsync(id);
+
+            // asserts
+            await act.Should().ThrowAsync<ArgumentException>();
+            _http.CallLog.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task Given_A_Dot_Segment_Id_When_A_New_Form_Is_Built_Then_A_Form_Is_Returned_And_A_Warning_Logged()
+        {
+            // preparation
+            QueueSuccessfulFormResponses(disableStatus: null);
+
+            // execution
+            PaymentFormResult result = await NewProvider().GenerateFormAsync(NewContext(".."));
+
+            // asserts
+            result.Form.Action.Should().Be("https://pay.klarna.test/new");
+            _logger.Entries.Should().ContainSingle(e => e.Method == "Warn" && e.Args.Contains("..") && e.Args.Contains(OrderNumber));
+            _http.CallLog.Should().NotContain(c => c.Request.Verb == HttpMethod.Delete);
+        }
+
         // Scenario: checkout restarts
         [Fact]
         public async Task Given_An_Old_Session_When_A_New_Form_Is_Built_Then_The_Old_Session_Is_Disabled_Before_The_New_One_Is_Created()
