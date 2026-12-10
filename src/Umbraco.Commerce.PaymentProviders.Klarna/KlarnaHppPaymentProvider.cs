@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Flurl.Http;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 using Umbraco.Commerce.Common.Logging;
@@ -72,6 +73,18 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna
 
             var clientConfig = GetKlarnaClientConfig(ctx.Settings);
             var client = new KlarnaClient(clientConfig);
+
+            // A previous session for this order would otherwise stay payable on Klarna's page.
+            // Failing to disable it must not stop the customer from getting a new one.
+            try
+            {
+                await DisableStoredSessionAsync(ctx, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.Warn("Failed to disable the previous Klarna HPP session for order {OrderNumber} before creating a new one", ctx.Order.OrderNumber);
+                _logger.Debug("The previous Klarna HPP session that failed to disable for order {OrderNumber} is {KlarnaSessionId}: {Error}", ctx.Order.OrderNumber, ctx.Order.Properties["klarnaSessionId"]?.Value, ex);
+            }
 
             // Get currency information
             var billingCountry = await Context.Services.CountryService.GetCountryAsync(ctx.Order.PaymentInfo.CountryId.Value);
@@ -292,6 +305,38 @@ namespace Umbraco.Commerce.PaymentProviders.Klarna
                     { "klarnaSecretToken", klarnaSecretToken }
                 }
             };
+        }
+
+        public override async Task CloseOpenPaymentAsync(PaymentProviderContext<KlarnaHppSettings> context, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+
+            await DisableStoredSessionAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Disables the HPP session stored on the order, if any. Settings supply the credentials and base URL.
+        private async Task DisableStoredSessionAsync(PaymentProviderContext<KlarnaHppSettings> context, CancellationToken cancellationToken)
+        {
+            var sessionId = context.Order.Properties["klarnaSessionId"]?.Value;
+            if (string.IsNullOrWhiteSpace(sessionId))
+            {
+                return;
+            }
+
+            var client = new KlarnaClient(GetKlarnaClientConfig(context.Settings));
+
+            try
+            {
+                await client.DisableHppSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (FlurlHttpException ex) when (ex.StatusCode is 404 or 410)
+            {
+                // Klarna documents no error code for a session that is already gone (completed, expired,
+                // disabled or unknown), so 404/410 is our inference for "nothing to close". Any other
+                // failure is still thrown to the caller.
+                _logger.Info("The previous Klarna HPP session for order {OrderNumber} was already gone, so there was nothing to disable", context.Order.OrderNumber);
+                _logger.Debug("The Klarna HPP session that was already gone for order {OrderNumber} is {KlarnaSessionId}", context.Order.OrderNumber, sessionId);
+            }
         }
 
         public override async Task<CallbackResult> ProcessCallbackAsync(PaymentProviderContext<KlarnaHppSettings> ctx, CancellationToken cancellationToken = default)
